@@ -231,7 +231,7 @@ async function activity() {
   setTimeout(activity, document.hidden ? 5000 : 1000)
 }
 activity()
-setInterval(() => refreshList().catch(() => {}), 30000)
+setInterval(() => { if (!document.hidden) refreshList().catch(() => {}) }, 30000) // reads the disk
 </script>
 </body>
 </html>

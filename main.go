@@ -50,6 +50,7 @@ type settings struct {
 	lastRun     map[string]time.Time // when each line of the list was last checked
 	healthAsked time.Time            // every backup not checked since then is due
 	healthTried map[string]time.Time
+	healthRest  time.Time      // no backup is due before then
 	trim        map[string]int // projects whose other saved releases must go, once this many are saved
 }
 

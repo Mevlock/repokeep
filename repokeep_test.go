@@ -1388,6 +1388,7 @@ func TestHealth(t *testing.T) {
 		change(&st)
 		writeJSON(status, st)
 		s.healthTried = map[string]time.Time{}
+		s.healthRest = time.Time{}
 		if _, ok := s.healthDue(now); ok != want {
 			t.Errorf("%s: due is %v", when, ok)
 		}
@@ -1401,6 +1402,23 @@ func TestHealth(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.handler().ServeHTTP(w, httptest.NewRequest("POST", "/health", nil))
 	due("asked for", true, func(st *state) {})
+	s.healthAsked = time.Time{}
+
+	// Without a round or a request the disk is left alone for a day.
+	due("nothing to do", false, func(st *state) {})
+	writeJSON(status, state{Name: p.name(), LastCheck: now})
+	if _, ok := s.healthDue(now.Add(time.Hour)); ok {
+		t.Error("looked at the disk again within the day")
+	}
+	if _, ok := s.healthDue(now.Add(25 * time.Hour)); !ok {
+		t.Error("did not look again after a day")
+	}
+	due("nothing to do", false, func(st *state) {})
+	writeJSON(status, state{Name: p.name(), LastCheck: now})
+	s.askHealth()
+	if _, ok := s.healthDue(now); !ok {
+		t.Error("did not look after a request")
+	}
 
 	// The page.
 	writeJSON(status, state{Name: p.name(), LastCheck: now, LastSuccess: now, HealthCheck: now, HealthProblem: "some file is damaged"})

@@ -255,6 +255,7 @@ func (s *settings) round(ctx context.Context, only map[string]bool) bool {
 
 	log.Printf("checking %d projects", len(todo))
 	defer s.setWorking("")
+	defer s.restHealth(time.Time{}) // the disks are awake now anyway
 	for _, p := range todo {
 		if ctx.Err() != nil {
 			return false

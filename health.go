@@ -72,13 +72,27 @@ func dropSums(rdir string, names []string) error {
 func (s *settings) askHealth() {
 	s.mu.Lock()
 	s.healthAsked = time.Now().UTC().Truncate(time.Second)
+	s.healthRest = time.Time{}
 	s.mu.Unlock()
 	s.wakeUp()
 }
 
 // healthDue finds a backup whose health check is due. Backups that are no longer
 // tracked count too.
-func (s *settings) healthDue(now time.Time) (state, bool) {
+// It looks at the disk only when something can have changed: this runs every minute,
+// and the disks of a NAS must be able to sleep in between.
+func (s *settings) healthDue(now time.Time) (st state, due bool) {
+	s.mu.Lock()
+	rest := s.healthRest
+	s.mu.Unlock()
+	if now.Before(rest) {
+		return state{}, false
+	}
+	defer func() {
+		if !due {
+			s.restHealth(now.Add(day))
+		}
+	}()
 	states, err := readStates(s.dataDir())
 	if err != nil {
 		log.Printf("ERROR health check: %v", err)
@@ -100,6 +114,13 @@ func (s *settings) healthDue(now time.Time) (state, bool) {
 		}
 	}
 	return state{}, false
+}
+
+// restHealth sets when healthDue looks at the disk again; the zero time means at once.
+func (s *settings) restHealth(until time.Time) {
+	s.mu.Lock()
+	s.healthRest = until
+	s.mu.Unlock()
 }
 
 // health checks one backup and saves the result in its status.json.
