@@ -5,6 +5,28 @@ One small program in one container, with a web page to list, add and remove proj
 
 ## Start
 
+With a compose file of your own, this is all it needs. `config` and `data` must belong to the user in `user:`.
+
+```yaml
+services:
+  repokeep:
+    image: ghcr.io/mevlock/repokeep:latest
+    container_name: repokeep
+    init: true
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "8090:8080"
+    volumes:
+      - /your/dir/config:/config
+      - /your/dir/data:/data
+    environment:
+      TZ: Europe/London
+      WEB_PASSWORD: pick-one
+```
+
+The other settings are in `.env.example`. Or build it yourself from this folder:
+
 ```sh
 cp .env.example .env
 mkdir -p data          # data and config must belong to user 1000, or set PUID/PGID in .env

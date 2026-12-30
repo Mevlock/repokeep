@@ -1,7 +1,8 @@
-FROM golang:1.23-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS build
 WORKDIR /src
 COPY go.mod *.go *.html ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /repokeep .
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /repokeep .
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates git git-lfs tzdata
