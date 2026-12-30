@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>repokeep</title>
+{{template "style.html"}}
+</head>
+<body>
+<main>
+<header>
+  <h1>repokeep</h1>
+  <p>{{.Projects}} project{{if ne .Projects 1}}s{{end}} · {{.Used}} on disk{{if .Free}}, <span{{if .Low}} class="bad"{{end}}>{{.Free}} free</span>{{end}}{{if .Problems}}, <span class="bad">{{.Problems}} with a problem</span>{{end}}{{if .Working}} · busy with {{.Working}}{{end}}</p>
+  <form method="post" action="check"><button>Check all now</button></form>
+</header>
+{{if .Message}}<p class="msg" role="alert">{{.Message}}</p>{{end}}
+{{if .ListErr}}<p class="msg">Lines in the project list that cannot be used:
+{{.ListErr}}</p>{{end}}
+{{if .Edit}}
+<form class="add edit" method="post" action="edit">
+  <strong>Edit {{.Edit.Name}}</strong>
+  <input type="hidden" name="name" value="{{.Edit.Name}}">
+  {{if not .Edit.All}}<label>Name <input class="title" name="title" value="{{.Edit.Title}}" maxlength="80" placeholder="optional" autocomplete="off"></label>{{end}}
+  <label>Category <input class="title" name="category" list="categories" value="{{.Edit.Category}}" maxlength="80" placeholder="none" autocomplete="off"></label>
+  <label>Save <select name="releases">
+    <option value="">code + {{.Default}} (default)</option>
+    <option value="0"{{if eq .Edit.Mode "0"}} selected{{end}}>source code only, no releases</option>
+    <option value="number"{{if eq .Edit.Mode "number"}} selected{{end}}>code + this many releases:</option>
+    <option value="all"{{if eq .Edit.Mode "all"}} selected{{end}}>code + all releases</option>
+  </select></label>
+  <input class="count" type="number" min="1" name="count" value="{{.Edit.Count}}" aria-label="Number of releases">
+  <label>Check <select name="check"><option value="">{{.Every}} (default)</option><option value="own"{{if .Edit.Every}} selected{{end}}>at its own time, every:</option></select></label>
+  <span class="own">{{template "unit" .Edit.Schedule}}</span>
+  <label>Skip files <select name="skip"><option value="">{{if .Skip}}{{.Skip}}{{else}}none{{end}} (default)</option><option value="words"{{if .Edit.OwnSkip}} selected{{end}}>with these in the name:</option></select></label>
+  <input class="title words" name="words" value="{{.Edit.Skip}}" maxlength="500" placeholder="empty to skip nothing" aria-label="Words to skip" autocomplete="off" spellcheck="false">
+  <label><input type="checkbox" name="wiki"{{if .Edit.Wiki}} checked{{end}}> Wiki</label>
+  {{if not .Edit.All}}<label><input type="checkbox" name="trim"> Delete the other releases already saved</label>{{end}}
+  <button>Save changes</button> <a href="./">Cancel</a>
+</form>
+<p class="hint">{{if .Edit.All}}Counts for every project of this owner that has no settings of its own.{{else}}Without the delete box, releases that are already saved stay on disk, also when you lower the number.{{end}}</p>
+{{else}}
+<form class="add" method="post" action="add">
+  <input class="address" name="address" value="{{.Address}}" placeholder="https://github.com/owner/project" aria-label="Project address" required autocomplete="off" spellcheck="false">
+  <input class="title" name="title" maxlength="80" placeholder="Own name (optional)" aria-label="Own name" autocomplete="off">
+  <input class="title" name="category" list="categories" maxlength="80" placeholder="Category (optional)" aria-label="Category" autocomplete="off">
+  <label>Save <select name="releases">
+    <option value="">code + {{.Default}} (default)</option>
+    <option value="0">source code only, no releases</option>
+    <option value="number">code + this many releases:</option>
+    <option value="all">code + all releases</option>
+  </select></label>
+  <input class="count" type="number" min="1" name="count" value="5" aria-label="Number of releases">
+  <label>Check <select name="check"><option value="">{{.Every}} (default)</option><option value="own">at its own time, every:</option></select></label>
+  <span class="own">{{template "unit" .Schedule}}</span>
+  <label>Skip files <select name="skip"><option value="">{{if .Skip}}{{.Skip}}{{else}}none{{end}} (default)</option><option value="words">with these in the name:</option></select></label>
+  <input class="title words" name="words" value="{{.Skip}}" maxlength="500" placeholder="empty to skip nothing" aria-label="Words to skip" autocomplete="off" spellcheck="false">
+  <label><input type="checkbox" name="wiki"> Wiki</label>
+  <button>Add</button>
+</form>
+<p class="hint">GitHub, GitLab, Codeberg, or any other Forgejo, Gitea or GitLab site. Use owner/* for everything of one user or group.{{if .Rows}} To move projects to another category, tick them in the list.{{end}}</p>
+{{end}}
+<datalist id="categories">{{range .Categories}}<option value="{{.}}">{{end}}</datalist>
+<form id="move" class="add move" method="post" action="move">
+  <span><strong id="ticked">0</strong> ticked, move to category</span>
+  <input class="title" name="category" list="categories" maxlength="80" placeholder="empty for none" aria-label="Category" autocomplete="off">
+  <button>Move</button> <button type="button" id="untick">Cancel</button>
+</form>
+<div class="foldall"><button type="button" id="foldall" hidden>Close all categories</button></div>
+<div class="scroll" id="projects">
+{{if .Rows}}
+<table>
+<thead><tr><th class="tick"></th><th>Project</th><th>State</th><th>Last good backup</th><th>Last change</th><th>Release</th><th></th></tr></thead>
+{{$many := gt (len .Groups) 1}}{{range .Groups}}<tbody data-group="{{.Name}}">
+{{if or $many (not .Plain)}}<tr class="group"><td class="tick">{{if .Movable}}<input type="checkbox" class="all" aria-label="Tick all in {{.Name}}">{{end}}</td><td colspan="6"><button type="button" class="fold" aria-expanded="true">{{.Name}}</button> <span class="dim">{{.Projects}} project{{if ne .Projects 1}}s{{end}}</span>{{if .Problems}} <span class="bad">{{.Problems}} with a problem</span>{{end}}</td></tr>{{end}}
+{{range .Rows}}<tr>
+  <td class="tick">{{if and .Tracked (not .Via)}}<input type="checkbox" form="move" name="name" value="{{.Name}}" aria-label="Tick {{.Name}}">{{end}}</td>
+  <td class="name"><a {{if or .All .LastCheck.IsZero}}href="{{.Web}}" rel="noreferrer" target="_blank"{{else}}href="project?name={{.Name}}"{{end}}>{{if .Title}}{{.Title}}{{else}}{{.Name}}{{end}}</a>{{if .Title}}<small>{{.Name}}</small>{{end}}{{if .Via}}<small>through owner/*</small>{{end}}</td>
+  {{if .All}}<td colspan="4" class="dim">Every project of this owner, new ones too ({{.Keeps}}; {{.Check}})</td>
+  {{else}}<td data-state="{{.Name}}">{{if .Updating}}<span class="now">Updating</span>{{else if .HealthProblem}}<details><summary class="bad">Damaged files</summary><p>{{.Trouble}}</p></details>{{else if not .Tracked}}<span class="dim">Not tracked, backup kept</span>{{else if .Error}}<details><summary class="bad">Problem</summary><p>{{.Error}}</p></details>{{else if .LastCheck.IsZero}}<span class="dim">Waiting for first backup</span>{{else}}<span class="good">Saved</span>{{end}}</td>
+  <td class="time">{{when .LastSuccess}}{{if .Check}}<small>{{.Check}}</small>{{end}}</td>
+  <td class="time">{{when .LastChange}}</td>
+  <td>{{.Release}}{{if .Keeps}}<small>{{.Keeps}}</small>{{end}}</td>{{end}}
+  <td class="act">{{if .Tracked}}<a href="./?edit={{.Name}}" aria-label="Edit {{.Name}}">Edit</a> <form method="post" action="remove" data-ask="Stop tracking {{.Name}}? The saved files stay until you delete them."><input type="hidden" name="name" value="{{.Name}}"><button aria-label="Remove {{.Name}}">Remove</button></form>
+  {{else}}<form method="post" action="add"><input type="hidden" name="address" value="{{.Name}}"><input type="hidden" name="title" value="{{.Title}}"><button aria-label="Track {{.Name}} again">Track again</button></form>
+  <form method="post" action="delete" data-ask="Delete all saved files of {{.Name}}? This cannot be undone."><input type="hidden" name="name" value="{{.Name}}"><button class="danger" aria-label="Delete the files of {{.Name}}">Delete files</button></form>{{end}}</td>
+</tr>
+{{end}}</tbody>
+{{end}}</table>
+{{else}}<p class="empty">Nothing saved yet. Add your first project above.</p>{{end}}
+</div>
+<section class="activity">
+  <h2>Activity</h2>
+  <p id="what" class="dim">Nothing is being saved right now.</p>
+  <progress id="bar" max="100" value="0" hidden></progress>
+  <pre id="log" tabindex="0" aria-label="Log"></pre>
+</section>
+<details class="store">
+  <summary>Checked <strong>{{.Every}}</strong> by default</summary>
+  <form method="post" action="every" class="line"><label>Check every {{template "unit" .Schedule}}</label> <button>Save</button></form>
+  <p>For all projects without a time of their own, which you set with Edit. A project that saves GitHub releases uses about one of the 60 requests an hour that GitHub allows without a token.</p>
+</details>
+<details class="store">
+  <summary>Health check <strong>every 30 days</strong></summary>
+  <form method="post" action="health"><button>Check all backups now</button></form>
+  <p>Reads all saved files and code and compares them with their checksums, to find any that went bad on the disk. A damaged release file is put aside and downloaded again if the project still offers it. Large backups keep the disk busy for a while. Each project page shows its last health check.</p>
+</details>
+<details class="store">
+  <summary>Release files skipped by default: <strong>{{if .Skip}}{{.Skip}}{{else}}none{{end}}</strong></summary>
+  <form method="post" action="skip"><input name="words" value="{{.Skip}}" maxlength="500" placeholder="android, macos, .dmg" aria-label="Words to skip" autocomplete="off" spellcheck="false"> <button>Save</button></form>
+  <p>A release file is not downloaded when its name contains one of these words, in capitals or not. Separate them with commas. For all projects without words of their own, which you set with Edit. It counts from the next check on; files already saved stay. Take care with short words: "win" also skips "darwin" files.</p>
+</details>
+<details class="store"{{if .SitesOpen}} open{{end}}>
+  <summary>Sites ({{len .Sites}})</summary>
+  <div class="scroll sites"><table><tbody>{{range .Sites}}
+    <tr><td class="name"><a href="{{.Web}}" rel="noreferrer" target="_blank">{{.Name}}</a></td><td>{{.Kind}}</td><td>{{if .Token}}token set{{else}}<span class="dim">no token, public projects only</span>{{end}}</td>
+    <td class="act">{{if .Added}}<form method="post" action="site/remove" data-ask="Remove {{.Name}} and its token from repokeep?"><input type="hidden" name="name" value="{{.Name}}"><button aria-label="Remove site {{.Name}}">Remove</button></form>{{end}}</td></tr>{{end}}
+  </tbody></table></div>
+  <form method="post" action="site">
+    <input name="address" placeholder="https://git.example.com or http://192.168.0.5:3000" aria-label="Site address" required autocomplete="off" spellcheck="false">
+    <input name="token" type="password" placeholder="Token (only for private projects)" aria-label="Token" autocomplete="new-password">
+    <button>Save site</button>
+  </form>
+  <p>Sites with public projects are added by themselves when you add a project. Use this for a site that needs a token. Save a site again to change its token, github.com too. A token needs read access only.</p>
+</details>
+<details class="store">
+  <summary>Stored in <code>{{.Data}}</code></summary>
+  <form method="post" action="storage" data-ask="Change the storage folder? Files already saved are not moved.">
+    <input name="folder" value="{{.Data}}" aria-label="Storage folder" required autocomplete="off" spellcheck="false">
+    <button>Change folder</button>
+  </form>
+  <p>Files already saved stay in the old folder. To keep using them, move them to the new folder yourself before you change it here; otherwise everything is saved again. In Docker, this is a folder inside the container: to choose the folder on your machine, set STORAGE in .env.</p>
+</details>
+</main>
+<script>
+document.addEventListener("submit", e => { const q = e.target.dataset.ask; if (q && !confirm(q)) e.preventDefault() })
+const $ = id => document.getElementById(id)
+let last = 0, working = null
+
+// Fresh numbers in the list, without touching a form that is being filled in.
+async function refreshList() {
+  if (document.querySelector("#projects details[open], #projects input:checked")) return
+  const r = await fetch("./")
+  if (!r.ok) return
+  const fresh = new DOMParser().parseFromString(await r.text(), "text/html")
+  for (const part of ["#projects", "header p"]) document.querySelector(part).replaceWith(fresh.querySelector(part))
+  fold()
+}
+
+// Folded categories stay folded in this browser.
+const folded = new Set(JSON.parse(localStorage.getItem("folded") || "[]"))
+function categories() {
+  return [...document.querySelectorAll("#projects .fold")].map(b => b.closest("tbody").dataset.group)
+}
+function fold() {
+  for (const body of document.querySelectorAll("#projects tbody")) {
+    const button = body.querySelector(".fold"), shut = !!button && folded.has(body.dataset.group)
+    body.classList.toggle("shut", shut)
+    if (button) button.setAttribute("aria-expanded", !shut)
+  }
+  const names = categories()
+  $("foldall").hidden = names.length < 2
+  $("foldall").textContent = names.every(n => folded.has(n)) ? "Open all categories" : "Close all categories"
+}
+function ticks() {
+  const n = document.querySelectorAll("#projects input[form]:checked").length
+  $("ticked").textContent = n
+  $("move").classList.toggle("on", n > 0)
+}
+document.addEventListener("click", e => {
+  if (e.target.id === "untick") {
+    for (const box of document.querySelectorAll("#projects input:checked")) box.checked = false
+    ticks()
+  }
+  if (e.target.id === "foldall") {
+    const names = categories(), open = names.every(n => folded.has(n))
+    for (const n of names) open ? folded.delete(n) : folded.add(n)
+  } else if (e.target.classList.contains("fold")) {
+    const name = e.target.closest("tbody").dataset.group
+    folded.has(name) ? folded.delete(name) : folded.add(name)
+  } else return
+  localStorage.setItem("folded", JSON.stringify([...folded]))
+  fold()
+})
+document.addEventListener("change", e => {
+  if (e.target.classList.contains("all")) for (const box of e.target.closest("tbody").querySelectorAll("input[form]")) box.checked = e.target.checked
+  ticks()
+})
+fold()
+ticks() // the browser may have kept them over a reload
+
+// The project that gets something new says so, until it is done.
+function showUpdating(name) {
+  for (const cell of document.querySelectorAll("#projects [data-state]")) {
+    const on = !!name && cell.dataset.state.toLowerCase() === name.toLowerCase()
+    if (on && !cell.querySelector(".now")) {
+      cell.before = [...cell.childNodes]
+      const text = document.createElement("span")
+      text.className = "now"
+      text.textContent = "Updating"
+      cell.replaceChildren(text)
+    } else if (!on && cell.before) {
+      cell.replaceChildren(...cell.before)
+      cell.before = null
+    }
+  }
+}
+
+async function activity() {
+  try {
+    const r = await fetch("activity?after=" + last)
+    if (!r.ok) throw 0
+    const a = await r.json(), log = $("log")
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 30
+    if (a.last < last) log.textContent = ""
+    for (const line of a.lines) {
+      const div = document.createElement("div")
+      div.textContent = line
+      if (/ERROR|PROBLEM|: failed /.test(line)) div.className = "bad"
+      log.append(div)
+    }
+    while (log.childElementCount > 1000) log.firstChild.remove()
+    if (atEnd && a.lines.length) log.scrollTop = log.scrollHeight
+    last = a.last
+    $("what").textContent = a.now ? a.now.what + " – " + a.now.detail : a.working ? "Checking " + a.working : "Nothing is being saved right now."
+    $("bar").hidden = !a.now
+    if (a.now && a.now.percent >= 0) $("bar").value = a.now.percent; else $("bar").removeAttribute("value")
+    if (working !== null && working !== a.working) await refreshList()
+    working = a.working
+    showUpdating(a.updating ? a.working : "")
+  } catch { $("what").textContent = "No connection to repokeep." }
+  setTimeout(activity, document.hidden ? 5000 : 1000)
+}
+activity()
+setInterval(() => refreshList().catch(() => {}), 30000)
+</script>
+</body>
+</html>
+{{define "unit"}}<input class="n" type="number" min="1" name="n" value="{{.N}}" aria-label="Time between checks"> <select name="unit" aria-label="Unit"><option value="m"{{if eq .Unit "m"}} selected{{end}}>minutes</option><option value="h"{{if eq .Unit "h"}} selected{{end}}>hours</option><option value="d"{{if eq .Unit "d"}} selected{{end}}>days</option></select>{{end}}

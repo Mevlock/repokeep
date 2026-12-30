@@ -1,0 +1,93 @@
+<style>
+:root { color-scheme: light dark; --bg: #f6f7f8; --card: #fff; --text: #1c2126; --dim: #5d6872; --line: #dde1e5; --accent: #1a5fb4; --good: #1d7a3e; --bad: #b3261e; --badbg: #fdecea }
+@media (prefers-color-scheme: dark) { :root { --bg: #15181b; --card: #1d2125; --text: #e4e7ea; --dim: #9aa5af; --line: #31373d; --accent: #7db3f5; --good: #6fcf8d; --bad: #ff8a80; --badbg: #3a1f1d } }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif }
+main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 20px }
+h1 { font-size: 22px; margin: 0 }
+header p { margin: 0; color: var(--dim); flex: 1; min-width: 200px }
+a { color: var(--accent); text-decoration: none }
+a:hover { text-decoration: underline }
+button, input { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; background: var(--card) }
+button { cursor: pointer }
+button:hover { border-color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+.add { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px }
+.add .address { flex: 1 1 320px; min-width: 0 }
+.count { width: 80px }
+.title { width: 200px }
+select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; max-width: 320px }
+form:not(:has(option[value=number]:checked)) .count { display: none }
+.add:not(:has(option[value=own]:checked)) .own { display: none }
+.add:not(:has(option[value=words]:checked)) .words { display: none }
+.n, .store input.n { width: 80px; flex: none }
+.store strong { color: var(--text) }
+.store .line { align-items: center; color: var(--text) }
+.edit { border-color: var(--accent) }
+.edit strong { flex: 1 1 100%; overflow-wrap: anywhere }
+.act a { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; color: var(--text) }
+.act a:hover { border-color: var(--accent); text-decoration: none }
+.add label { display: flex; gap: 6px; align-items: center }
+.hint { color: var(--dim); font-size: 13px; margin: 6px 2px 20px }
+.msg { background: var(--badbg); color: var(--bad); border-radius: 6px; padding: 10px 14px; margin: 0 0 14px; white-space: pre-line }
+.scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px }
+table { border-collapse: collapse; width: 100% }
+th, td { text-align: left; padding: 10px 14px; border-top: 1px solid var(--line); vertical-align: top }
+th { border-top: 0; color: var(--dim); font-weight: 500; font-size: 13px; white-space: nowrap }
+td.name { overflow-wrap: anywhere; min-width: 200px }
+td.time { white-space: nowrap; font-variant-numeric: tabular-nums }
+td.act { text-align: right }
+small { display: block; color: var(--dim) }
+.now { color: var(--accent); font-weight: 600 }
+.now::before { content: "\2193\00a0" }
+.good { color: var(--good) } .bad { color: var(--bad) } .dim { color: var(--dim) }
+summary { cursor: pointer }
+details p { margin: 4px 0 0; white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; max-width: 340px }
+.tick { width: 34px; padding-right: 0 }
+.group td { background: color-mix(in srgb, var(--line) 45%, var(--card)); vertical-align: middle }
+.foldall { text-align: right; margin: 0 0 8px }
+.foldall button { font-size: 13px; padding: 4px 10px }
+.fold { border: 0; background: none; padding: 0 6px 0 0; font-weight: 600 }
+.fold::before { content: "\25BE"; display: inline-block; width: 18px; color: var(--dim) }
+.shut .fold::before { content: "\25B8" }
+.shut tr:not(.group) { display: none }
+.move { display: none; border-color: var(--accent); margin-bottom: 12px }
+.move.on { display: flex }
+.act form { display: inline-block; margin: 0 0 4px 4px }
+.danger { color: var(--bad) }
+.activity { margin-top: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px }
+.activity h2 { font-size: 15px; margin: 0 0 8px }
+.activity progress { width: 100%; height: 10px; accent-color: var(--accent); display: block; margin: 6px 0 12px }
+.activity progress[hidden] { display: none }
+.activity p { margin: 0; overflow-wrap: anywhere }
+.activity pre { margin: 10px 0 0; height: 260px; overflow: auto; font: 12.5px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; border-top: 1px solid var(--line); padding-top: 10px }
+.store { margin-top: 20px; color: var(--dim) }
+.store code { color: var(--text); overflow-wrap: anywhere }
+.store form { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 6px }
+.store input { flex: 1 1 320px; min-width: 0; color: var(--text) }
+.store button { color: var(--text) }
+.store p { max-width: none }
+.sites { margin: 10px 0; color: var(--text) }
+.sites form { margin: 0 }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 20px }
+h2 { font-size: 17px; margin: 28px 0 10px }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 20px; margin: 0 }
+dt { color: var(--dim) }
+dd { margin: 0; overflow-wrap: anywhere }
+.release { padding: 0; margin-bottom: 10px }
+.release > summary { padding: 12px 14px }
+.release > summary strong { margin-right: 8px }
+.release > summary span { color: var(--dim); margin-right: 8px }
+.release > summary .bad { color: var(--bad) }
+.release .in { padding: 0 14px 14px }
+.release table, .plain { border-top: 1px solid var(--line) }
+.release .in form { margin: 12px 0 }
+.release td form { margin: 0 }
+.release form table { margin-bottom: 12px }
+button:disabled { opacity: .45; cursor: default }
+.notes { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 8px 0 0; max-height: 400px; overflow: auto }
+.old { margin-top: 12px; color: var(--dim) }
+td code { font: 12.5px ui-monospace, Consolas, monospace }
+.empty { padding: 32px; text-align: center; color: var(--dim) }
+</style>

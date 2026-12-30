@@ -1,0 +1,12 @@
+# The web page writes config/repos.txt. You can also edit it by hand, in this form.
+# One project per line. Changes are picked up at the next check.
+https://github.com/owner/project
+https://gitlab.com/group/subgroup/project
+
+# Everything of one user, organisation or group
+# https://github.com/owner/*  no-forks
+# but not this one
+# !https://github.com/owner/unwanted
+
+# Options: name=My+own+name, category=Games, every=30m (or 6h, 2d), releases=20, releases=all, releases=0 (none), skip=android,macos (release files with these in the name; skip= alone skips nothing), wiki, no-forks (with /*)
+# https://github.com/owner/other  releases=all wiki

@@ -1,0 +1,7 @@
+.env
+/config/repos.txt
+/config/settings.json
+/data/
+/repokeep
+*.exe
+/local/

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .Title}}{{.Title}}{{else}}{{.Name}}{{end}} - repokeep</title>
+{{template "style.html"}}
+</head>
+<body>
+<main>
+<p><a href="./">&larr; All projects</a></p>
+<header>
+  <h1>{{if .Title}}{{.Title}}{{else}}{{.Name}}{{end}}</h1>
+  <p></p>
+  <span class="act">{{if .HasCode}}<a href="source?name={{.Name}}">Download source (zip)</a>{{end}}
+  {{if .Tracked}}<a href="./?edit={{.Name}}">Edit</a>{{end}}</span>
+</header>
+{{if .Problem}}<p class="msg">Part of this backup could not be read:
+{{.Problem}}</p>{{end}}
+{{if .Error}}<p class="msg">Problem at the last check:
+{{.Error}}</p>{{end}}
+{{if .HealthProblem}}<p class="msg">Found by the health check:
+{{.HealthProblem}}</p>{{end}}
+<div class="card"><dl>
+  <dt>Address</dt><dd><a href="{{.Web}}" rel="noreferrer" target="_blank">{{.Web}}</a></dd>
+  {{if .Category}}<dt>Category</dt><dd>{{.Category}}</dd>{{end}}
+  <dt>Saves</dt><dd>{{if .Tracked}}{{.Keeps}}{{else}}Not tracked, backup kept{{end}}</dd>
+  {{if .Skip}}<dt>Skips</dt><dd>release files with one of these in the name: {{.Skip}}</dd>{{end}}
+  {{if .Check}}<dt>Checked</dt><dd>{{.Check}}</dd>{{end}}
+  <dt>Last good backup</dt><dd>{{when .LastSuccess}}</dd>
+  <dt>Health check</dt><dd>{{if .HealthCheck.IsZero}}not done yet{{else}}{{when .HealthCheck}}, {{if .HealthProblem}}<span class="bad">damaged files found</span>{{else}}<span class="good">all fine</span>{{end}}{{end}}</dd>
+  <dt>Last change</dt><dd>{{when .LastChange}}</dd>
+  <dt>Size</dt><dd>code {{.Code}}, releases {{.Files}}</dd>
+  <dt>Folder</dt><dd><code>{{.Folder}}</code></dd>
+  {{if .Wiki}}<dt>Wiki</dt><dd>saved, in wiki.git</dd>{{end}}
+</dl></div>
+
+<h2>Releases ({{len .Releases}})</h2>
+{{$name := .Name}}
+{{range .Releases}}
+<details class="card release">
+  <summary><strong>{{.Tag}}</strong>{{if .Title}}<span>{{.Title}}</span>{{end}}<span>{{if not .Date.IsZero}}{{when .Date}} · {{end}}{{len .Files}} file{{if ne (len .Files) 1}}s{{end}}, {{.Size}}</span>{{if .Skipped}}<span>{{.Skipped}} skipped by name</span>{{end}}{{if .Missing}}<span class="bad">{{.Missing}} not downloaded</span>{{end}}</summary>
+  <div class="in">
+    {{if .Files}}<form method="post" action="release/files" data-ask="Delete the ticked files of {{.Tag}}? They will not be downloaded again." data-ticks>
+    <input type="hidden" name="name" value="{{$name}}"><input type="hidden" name="release" value="{{.Dir}}">
+    <table><tbody>{{range .Files}}
+      <tr><td class="tick"><input type="checkbox" name="file" value="{{.Name}}" aria-label="Tick {{.Label}}"></td><td class="name"><a href="file?name={{$name}}&amp;release={{.Dir}}&amp;file={{.Name}}">{{.Label}}</a></td><td class="time">{{.Size}}</td></tr>{{end}}
+    </tbody></table>
+    <button class="danger">Delete ticked files</button>
+    </form>{{end}}
+    <form method="post" action="release/delete" data-ask="Delete release {{.Tag}} ({{.Size}})? It will not be downloaded again."><input type="hidden" name="name" value="{{$name}}"><input type="hidden" name="release" value="{{.Dir}}"><button class="danger">Delete this whole release</button></form>
+    {{if .Notes}}<pre class="notes">{{.Notes}}</pre>{{else}}<p>No notes.</p>{{end}}
+    {{range .Old}}<details class="old"><summary>Notes until {{when .Until}}{{if .Title}} · {{.Title}}{{end}}</summary>{{if .Text}}<pre class="notes">{{.Text}}</pre>{{else}}<p>No notes.</p>{{end}}</details>{{end}}
+  </div>
+</details>
+{{else}}<p class="dim">{{if .NoReleases}}This project has no releases. Some publish them in another project of the same owner.{{else}}No releases saved.{{end}}</p>{{end}}
+
+{{if .Deleted}}<details class="card release">
+  <summary><strong>Deleted by you</strong><span>{{len .Deleted}}, not downloaded again</span></summary>
+  <div class="in"><table><tbody>{{range .Deleted}}
+    <tr><td class="name">{{.Name}}</td><td class="act"><form method="post" action="release/allow"><input type="hidden" name="name" value="{{$name}}"><input type="hidden" name="release" value="{{.ID}}"><button>Allow again</button></form></td></tr>{{end}}
+  </tbody></table>
+  <p class="dim">What you allow again comes back at the next check, if its release is still among the newest ones that this project saves and its name has no word that the project skips.</p></div>
+</details>{{end}}
+
+<h2>Code</h2>
+{{if .HasCode}}
+<p class="dim">{{.CommitCount}} commits on {{.Default}}. The newest 20:</p>
+<div class="scroll"><table>
+<thead><tr><th>Date</th><th>Change</th><th>By</th><th>Commit</th></tr></thead>
+<tbody>{{range .Commits}}
+<tr><td class="time">{{when .Date}}</td><td class="name">{{.Text}}</td><td>{{.Author}}</td><td><code>{{.ID}}</code></td></tr>{{end}}
+</tbody></table></div>
+<br>
+{{template "refs" (dict "Title" "Branches" "Refs" .Branches)}}
+{{template "refs" (dict "Title" "Tags" "Refs" .Tags)}}
+{{if .Old}}{{template "refs" (dict "Title" "Old versions kept after a delete or rewrite" "Refs" .Old)}}{{end}}
+{{else}}<p class="dim">No code saved yet.</p>{{end}}
+</main>
+<script>
+document.addEventListener("submit", e => { const q = e.target.dataset.ask; if (q && !confirm(q)) e.preventDefault() })
+// The button for ticked files works once there is one.
+function ticks() {
+  for (const form of document.querySelectorAll("form[data-ticks]")) form.querySelector("button").disabled = !form.querySelector("input:checked")
+}
+document.addEventListener("change", ticks)
+ticks()
+</script>
+</body>
+</html>
+{{define "refs"}}<details class="card release">
+  <summary><strong>{{.Title}}</strong><span>{{len .Refs}}{{if eq (len .Refs) 500}}, the newest only{{end}}</span></summary>
+  <div class="in"><table><tbody>{{range .Refs}}
+    <tr><td class="name">{{.Name}}</td><td class="time">{{when .Date}}</td><td><code>{{.ID}}</code></td></tr>{{end}}
+  </tbody></table></div>
+</details>{{end}}
