@@ -72,28 +72,14 @@ func dropSums(rdir string, names []string) error {
 func (s *settings) askHealth() {
 	s.mu.Lock()
 	s.healthAsked = time.Now().UTC().Truncate(time.Second)
-	s.healthRest = time.Time{}
 	s.mu.Unlock()
 	s.wakeUp()
 }
 
 // healthDue finds a backup whose health check is due. Backups that are no longer
 // tracked count too.
-// It looks at the disk only when something can have changed: this runs every minute,
-// and the disks of a NAS must be able to sleep in between.
-func (s *settings) healthDue(now time.Time) (st state, due bool) {
-	s.mu.Lock()
-	rest := s.healthRest
-	s.mu.Unlock()
-	if now.Before(rest) {
-		return state{}, false
-	}
-	defer func() {
-		if !due {
-			s.restHealth(now.Add(day))
-		}
-	}()
-	states, err := readStates(s.dataDir())
+func (s *settings) healthDue(now time.Time) (state, bool) {
+	states, err := s.states()
 	if err != nil {
 		log.Printf("ERROR health check: %v", err)
 		return state{}, false
@@ -114,13 +100,6 @@ func (s *settings) healthDue(now time.Time) (st state, due bool) {
 		}
 	}
 	return state{}, false
-}
-
-// restHealth sets when healthDue looks at the disk again; the zero time means at once.
-func (s *settings) restHealth(until time.Time) {
-	s.mu.Lock()
-	s.healthRest = until
-	s.mu.Unlock()
 }
 
 // health checks one backup and saves the result in its status.json.
@@ -160,14 +139,20 @@ func (s *settings) health(ctx context.Context, st state) error {
 	}
 
 	statusFile := filepath.Join(dir, "status.json")
-	if err := readJSON(statusFile, &st); err != nil {
+	if err := readJSON(statusFile, &st); errors.Is(err, fs.ErrNotExist) { // deleted by hand
+		s.mu.Lock()
+		delete(s.known, p.key())
+		s.mu.Unlock()
+		s.remember(p.key(), "", time.Time{})
+		return errors.Join(fmt.Errorf("%s: health check: its folder is gone, saving it again if it is still tracked", p.name()), s.checkSoon(p))
+	} else if err != nil {
 		return fmt.Errorf("%s: health check: %w", p.name(), err)
 	}
-	before := st.HealthProblem
+	before, first := st.HealthProblem, st.HealthCheck.IsZero()
 	var sent error
 	st.HealthCheck = time.Now().UTC().Truncate(time.Second)
 	st.HealthProblem = strings.Join(c.problems, "\n")
-	if err := writeJSON(statusFile, st); err != nil {
+	if err := s.saveState(dir, st); err != nil {
 		return fmt.Errorf("%s: health check: %w", p.name(), err)
 	}
 	if len(c.problems) == 0 {
@@ -183,6 +168,11 @@ func (s *settings) health(ctx context.Context, st state) error {
 	}
 	if sent != nil {
 		log.Printf("ERROR notification: %v", sent)
+	}
+	// The next check is a full one: it brings damaged files back, and sees now and
+	// then that everything is really there.
+	if before != "" || len(c.problems) > 0 || !first {
+		s.remember(p.key(), "", time.Time{})
 	}
 	if c.fetch {
 		return s.checkSoon(p) // gets the damaged files again

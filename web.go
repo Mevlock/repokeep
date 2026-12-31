@@ -235,7 +235,7 @@ func (s *settings) rows() ([]row, error, error) {
 		return nil, nil, err
 	}
 	entries, listErr := s.parseList(strings.NewReader(text))
-	states, err := readStates(s.dataDir())
+	states, err := s.states()
 	if err != nil {
 		return nil, nil, err
 	}

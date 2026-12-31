@@ -36,7 +36,8 @@ type project struct {
 	ownSkip  bool     // the line has its own skip= option, which may be empty
 	wiki     bool
 	noForks  bool
-	exclude  bool // a "!" line: skip this project of an owner/* line
+	listed   *[]release // what the check just found, nil = ask
+	exclude  bool       // a "!" line: skip this project of an owner/* line
 }
 
 func (p project) name() string { return p.hostName + "/" + p.path }
@@ -255,7 +256,6 @@ func (s *settings) round(ctx context.Context, only map[string]bool) bool {
 
 	log.Printf("checking %d projects", len(todo))
 	defer s.setWorking("")
-	defer s.restHealth(time.Time{}) // the disks are awake now anyway
 	for _, p := range todo {
 		if ctx.Err() != nil {
 			return false
@@ -301,6 +301,23 @@ func (s *settings) round(ctx context.Context, only map[string]bool) bool {
 
 // check backs up one project and returns what is worth telling the user.
 func (s *settings) check(ctx context.Context, p project) ([]string, error) {
+	l := s.lookAt(ctx, p)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if st, ok := s.unchanged(p, l); ok {
+		if st.Error != "" {
+			return nil, fmt.Errorf("still the same: %s", st.Error)
+		}
+		log.Printf("%s: nothing new", p.name())
+		return nil, nil
+	}
+	s.remember(p.key(), "", time.Time{}) // until this check is done
+	if l.listed {
+		p.listed = &l.releases
+	}
+	s.used.old.Store(true)
+	defer s.used.old.Store(true)
 	dir := p.dir(s.dataDir())
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -388,7 +405,13 @@ func (s *settings) check(ctx context.Context, p project) ([]string, error) {
 	} else if err == nil && before.Error != "" {
 		changes = append(changes, "backup works again")
 	}
-	return changes, errors.Join(err, writeJSON(statusFile, st))
+	if saveErr := s.saveState(dir, st); saveErr != nil {
+		return changes, errors.Join(err, saveErr)
+	}
+	if (err == nil) == (l.err == nil) {
+		s.remember(p.key(), l.print, now)
+	}
+	return changes, err
 }
 
 func (s *settings) sendNews(ctx context.Context, news []string) error {
@@ -457,8 +480,8 @@ func when(t time.Time) string {
 	return t.Local().Format("2006-01-02 15:04")
 }
 
-func printStatus(w io.Writer, data string) error {
-	all, err := readStates(data)
+func (s *settings) printStatus(w io.Writer) error {
+	all, err := s.states()
 	if err != nil {
 		return err
 	}

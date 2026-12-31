@@ -50,7 +50,9 @@ type settings struct {
 	lastRun     map[string]time.Time // when each line of the list was last checked
 	healthAsked time.Time            // every backup not checked since then is due
 	healthTried map[string]time.Time
-	healthRest  time.Time      // no backup is due before then
+	seen        map[string]seen  // by project key, see seen.go
+	known       map[string]state // status.json of every backup in knownDir; use states
+	knownDir    string
 	trim        map[string]int // projects whose other saved releases must go, once this many are saved
 }
 
@@ -107,6 +109,15 @@ func loadSettings() (*settings, error) {
 	err := readJSON(s.savedFile(), &s.own)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%s: %w", s.savedFile(), err)
+	}
+	if err := readJSON(s.seenFile(), &s.seen); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("%s: %v, so the next checks are full ones", s.seenFile(), err)
+		}
+		s.seen = nil
+	}
+	if s.seen == nil {
+		s.seen = map[string]seen{}
 	}
 	if s.own.Data != "" {
 		s.data = s.own.Data
@@ -191,7 +202,7 @@ func main() {
 		log.Fatal(err)
 	}
 	if cmd == "status" {
-		if err := printStatus(os.Stdout, s.data); err != nil {
+		if err := s.printStatus(os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 		return

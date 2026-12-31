@@ -240,7 +240,7 @@ func TestStatusAndNews(t *testing.T) {
 		t.Errorf("same failure told twice: %v", c)
 	}
 	var out bytes.Buffer
-	if err := printStatus(&out, s.data); err != nil || !strings.Contains(out.String(), "h/o/releases") || !strings.Contains(out.String(), "never") {
+	if err := s.printStatus(&out); err != nil || !strings.Contains(out.String(), "h/o/releases") || !strings.Contains(out.String(), "never") {
 		t.Error(out.String(), err)
 	}
 	if err := s.sendNews(bg, []string{"a", "b"}); err != nil || got != "a\nb" {
@@ -311,7 +311,7 @@ func TestWeb(t *testing.T) {
 	expect("POST", "/remove", "name=github.com/a/b", 303)
 	expect("POST", "/remove", "name=github.com/o/one", 303)
 	list("# mine\ngithub.com/o/*\n!https://github.com/o/one\n")
-	writeJSON(filepath.Join(s.data, "status.json"), state{Name: "github.com/o/one"})
+	s.saveState(s.data, state{Name: "github.com/o/one"})
 	if body := expect("GET", "/", "", 200); !strings.Contains(body, "Not tracked, backup kept") {
 		t.Error("a removed project with a backup is not shown")
 	}
@@ -805,6 +805,7 @@ func TestSchedule(t *testing.T) {
 		for _, p := range []string{"fast", "other"} {
 			os.RemoveAll(filepath.Join(s.data, strings.ReplaceAll(name, ":", "_"), "o", p))
 		}
+		s.known = nil // as after a start
 		s.round(bg, only)
 		states, _ := readStates(s.data)
 		var out []string
@@ -1220,6 +1221,187 @@ func TestDeleteFiles(t *testing.T) {
 	}
 }
 
+// A check that finds nothing new must not touch the backup folder, so that its disks can sleep.
+func TestDisksSleep(t *testing.T) {
+	config, data, there := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("REPOS_FILE", filepath.Join(config, "repos.txt"))
+	t.Setenv("DATA_DIR", data)
+	start := func() *settings {
+		t.Helper()
+		s, err := loadSettings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := start()
+	body, asset, code := "notes", 1, 200
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/f" {
+			fmt.Fprint(w, "data")
+			return
+		}
+		w.WriteHeader(code)
+		fmt.Fprintf(w, `[{"tag_name":"v1","body":"%s","downloads":%d,"assets":[{"id":%d,"name":"a.zip","size":4,"state":"uploaded","browser_download_url":"http://%s/f"}]}]`, body, time.Now().UnixNano(), asset, r.Host)
+	}))
+	defer srv.Close()
+	src := filepath.Join(there, "o", "p.git")
+	os.MkdirAll(src, 0o755)
+	run(t, src, "init", "--quiet", "-b", "main")
+	commit(t, src, "one")
+	p, err := s.addProject([]string{"github.com/o/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := "file:///" + strings.TrimPrefix(filepath.ToSlash(there), "/")
+	p.host = &host{kind: github, api: srv.URL, web: web}
+	dir := p.dir(data)
+
+	// check runs one and tells whether it left the folder alone. The folder is moved
+	// away meanwhile when asleep is expected, so nothing in it can even be read.
+	check := func(what string, asleep, fails bool) {
+		t.Helper()
+		if _, err := s.states(); err != nil { // the first look after a start is allowed
+			t.Fatal(err)
+		}
+		before, _ := os.ReadFile(filepath.Join(dir, "status.json"))
+		if asleep {
+			if err := os.Rename(dir, dir+".away"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := s.check(bg, p)
+		if (err != nil) != fails {
+			t.Errorf("%s: %v", what, err)
+		}
+		if asleep {
+			if _, err := os.Stat(dir); err == nil {
+				t.Fatalf("%s: the backup folder was used", what)
+			}
+			if err := os.Rename(dir+".away", dir); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		if after, _ := os.ReadFile(filepath.Join(dir, "status.json")); bytes.Equal(before, after) {
+			t.Errorf("%s: no full check", what)
+		}
+		// Times are in whole seconds, so make this one look older.
+		var st state
+		readJSON(filepath.Join(dir, "status.json"), &st)
+		old := st.LastCheck.Add(-time.Hour)
+		if e, ok := s.seen[p.key()]; ok {
+			e.Full, e.Check = old, old
+			s.seen[p.key()] = e
+			s.saveSeen()
+		}
+		st.LastCheck = old
+		if !st.LastSuccess.IsZero() {
+			st.LastSuccess = old
+		}
+		s.saveState(dir, st)
+	}
+	check("first", false, false)
+	check("nothing new", true, false)
+	if st, _ := s.states(); len(st) != 1 || time.Since(st[0].LastCheck) > time.Minute || time.Since(st[0].LastSuccess) > time.Minute {
+		t.Errorf("the check is not shown: %+v", st)
+	}
+	s = start()
+	check("after a restart", true, false)
+	if st, _ := s.states(); len(st) != 1 || time.Since(st[0].LastCheck) > time.Minute {
+		t.Errorf("the check is not shown after a restart: %+v", st)
+	}
+
+	// Everything that a backup saves wakes the disks.
+	last := commit(t, src, "two")
+	check("new commit", false, false)
+	if got := run(t, filepath.Join(dir, "repo.git"), "rev-parse", "main"); got != last {
+		t.Error("the new commit is not saved")
+	}
+	check("nothing new", true, false)
+	run(t, src, "tag", "v1")
+	check("new tag", false, false)
+	run(t, src, "branch", "deep/er")
+	check("new branch", false, false)
+	asset = 2
+	check("new file", false, false)
+	body = "edited"
+	check("edited notes", false, false)
+	check("nothing new", true, false)
+	p.skip = []string{"zip"}
+	check("other skip words", false, false)
+	p.releases = 2
+	check("other number of releases", false, false)
+	check("nothing new", true, false)
+
+	// So does something that is missing or damaged here.
+	if err := s.allowRelease(p.name(), "v1"); err != nil {
+		t.Fatal(err)
+	}
+	check("allowed again", false, false)
+	var st state
+	readJSON(filepath.Join(dir, "status.json"), &st)
+	st.HealthProblem = "damaged"
+	s.saveState(dir, st)
+	check("damaged", false, false)
+	st.HealthProblem = ""
+	s.saveState(dir, st)
+	s.trim[p.key()] = p.releases
+	check("other releases must go", false, false)
+	st.LastCheck = time.Now().Add(-1000 * time.Hour).UTC().Truncate(time.Second)
+	writeJSON(filepath.Join(dir, "status.json"), st)
+	s = start()
+	check("older copy of the folder", false, false)
+	check("nothing new", true, false)
+
+	// A project that is gone is told once and then left alone, until it is back.
+	os.Rename(src, src+".gone")
+	code = 404
+	check("gone", false, true)
+	check("still gone", true, true)
+	os.Rename(src+".gone", src)
+	code = 200
+	check("back", false, false)
+	check("nothing new", true, false)
+
+	// A folder that somebody deleted while repokeep runs is found by the health check.
+	os.RemoveAll(dir)
+	s.takeWanted()
+	if err := s.health(bg, state{Name: p.name()}); err == nil {
+		t.Error("the health check misses a deleted folder")
+	}
+	if st, _ := s.states(); len(st) != 0 || !s.takeWanted()[p.key()] {
+		t.Errorf("a deleted folder is not saved again: %v", st)
+	}
+	check("deleted folder", false, false)
+
+	// An empty disk under the same path is no reason to believe that all is saved.
+	os.RemoveAll(filepath.Join(data, "github.com"))
+	s = start()
+	check("empty disk", false, false)
+	if got := run(t, filepath.Join(dir, "repo.git"), "rev-parse", "main"); got != last {
+		t.Error("not saved again")
+	}
+
+	// The page and the search for due health checks use the memory only.
+	st = state{Name: p.name(), LastCheck: time.Now().UTC(), HealthCheck: time.Now().UTC()}
+	s.saveState(dir, st)
+	page := func() string {
+		w := httptest.NewRecorder()
+		s.handler().ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+		return w.Body.String()
+	}
+	first := page()
+	os.Rename(filepath.Join(data, "github.com"), filepath.Join(there, "away"))
+	s.used.at = time.Time{}
+	if _, due := s.healthDue(time.Now()); due {
+		t.Error("a health check is due")
+	}
+	if again := page(); again != first || !strings.Contains(again, "github.com/o/p") {
+		t.Error("the page reads the disk")
+	}
+}
+
 func TestHealth(t *testing.T) {
 	t.Setenv("REPOS_FILE", filepath.Join(t.TempDir(), "repos.txt"))
 	t.Setenv("DATA_DIR", t.TempDir())
@@ -1386,9 +1568,8 @@ func TestHealth(t *testing.T) {
 		t.Helper()
 		st := state{Name: p.name(), LastCheck: now.Add(-time.Hour), HealthCheck: now.Add(-day)}
 		change(&st)
-		writeJSON(status, st)
+		s.saveState(dir, st)
 		s.healthTried = map[string]time.Time{}
-		s.healthRest = time.Time{}
 		if _, ok := s.healthDue(now); ok != want {
 			t.Errorf("%s: due is %v", when, ok)
 		}
@@ -1404,24 +1585,8 @@ func TestHealth(t *testing.T) {
 	due("asked for", true, func(st *state) {})
 	s.healthAsked = time.Time{}
 
-	// Without a round or a request the disk is left alone for a day.
-	due("nothing to do", false, func(st *state) {})
-	writeJSON(status, state{Name: p.name(), LastCheck: now})
-	if _, ok := s.healthDue(now.Add(time.Hour)); ok {
-		t.Error("looked at the disk again within the day")
-	}
-	if _, ok := s.healthDue(now.Add(25 * time.Hour)); !ok {
-		t.Error("did not look again after a day")
-	}
-	due("nothing to do", false, func(st *state) {})
-	writeJSON(status, state{Name: p.name(), LastCheck: now})
-	s.askHealth()
-	if _, ok := s.healthDue(now); !ok {
-		t.Error("did not look after a request")
-	}
-
 	// The page.
-	writeJSON(status, state{Name: p.name(), LastCheck: now, LastSuccess: now, HealthCheck: now, HealthProblem: "some file is damaged"})
+	s.saveState(dir, state{Name: p.name(), LastCheck: now, LastSuccess: now, HealthCheck: now, HealthProblem: "some file is damaged"})
 	for path, want := range map[string]string{"/": "Damaged files</summary>", "/project?name=" + p.name(): "some file is damaged"} {
 		w := httptest.NewRecorder()
 		s.handler().ServeHTTP(w, httptest.NewRequest("GET", path, nil))

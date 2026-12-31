@@ -135,7 +135,7 @@ func (s *settings) removeSite(name string) error {
 				return fmt.Errorf("%s is still tracked, remove it first", e.name())
 			}
 		}
-		states, err := readStates(s.dataDir())
+		states, err := s.states()
 		if err != nil {
 			return err
 		}

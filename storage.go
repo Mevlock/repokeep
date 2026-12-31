@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -71,7 +72,7 @@ func (s *settings) openData(dir string) error {
 		return fmt.Errorf("another repokeep may be using %s: %w", dir, err)
 	}
 	s.locked[dir] = true
-	go emptyTrash(dir) // left over from a stop halfway
+	go s.emptyTrash(dir) // left over from a stop halfway
 	return nil
 }
 
@@ -125,8 +126,12 @@ func (s *settings) deleteBackup(name string) error {
 	if err := os.Rename(dir, filepath.Join(data, trash, fmt.Sprint(time.Now().UnixNano()))); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	delete(s.known, p.key())
+	s.mu.Unlock()
+	s.remember(p.key(), "", time.Time{})
 	os.Remove(filepath.Dir(dir)) // the owner's folder, only works when it is empty
-	go emptyTrash(data)
+	go s.emptyTrash(data)
 	return nil
 }
 
@@ -164,26 +169,29 @@ func (s *settings) trimReleases(p project, dir string, keep map[string]bool) ([]
 	return []string{fmt.Sprintf("%d saved releases deleted as asked", n)}, nil
 }
 
-// usedSpace remembers the size of the storage folder for a moment, because
-// counting many files takes time and several pages may ask at once.
+// usedSpace remembers the size of the storage folder until something changes in it,
+// because counting many files takes time and wakes the disks.
 type usedSpace struct {
 	mu   sync.Mutex
 	dir  string
 	at   time.Time
 	size int64
+	old  atomic.Bool // something changed since
 }
 
 func (u *usedSpace) of(dir string) int64 {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.dir != dir || time.Since(u.at) > 10*time.Second {
+	if u.dir != dir || (time.Since(u.at) > 10*time.Second && u.old.Load()) {
+		u.old.Store(false) // before counting, so that a change meanwhile counts next time
 		u.size = folderSize(dir)
 		u.dir, u.at = dir, time.Now()
 	}
 	return u.size
 }
 
-func emptyTrash(data string) {
+func (s *settings) emptyTrash(data string) {
+	defer s.used.old.Store(true)
 	if err := os.RemoveAll(filepath.Join(data, trash)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("ERROR removing deleted files, trying again at the next start: %v", err)
 	}

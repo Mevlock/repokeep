@@ -152,6 +152,7 @@ func (s *settings) deleteFiles(name, folder string, files []string) error {
 	if err := dropSums(path, files); err != nil {
 		log.Printf("%s: release %s: checksums: %v", p.name(), realName(folder), err) // the health check sorts it out
 	}
+	defer s.used.old.Store(true)
 	for i, f := range files {
 		if err := os.Remove(filepath.Join(path, "files", f)); err != nil {
 			return undo(err, files[i:]) // the ones before are gone and stay noted
@@ -198,7 +199,7 @@ func (s *settings) deleteRelease(name, folder string) error {
 	if err := os.Rename(path, filepath.Join(data, trash, fmt.Sprint(time.Now().UnixNano()))); err != nil {
 		return undo(err)
 	}
-	go emptyTrash(data)
+	go s.emptyTrash(data)
 	log.Printf("%s: release %s deleted on the web page, it will not be fetched again", p.name(), realName(folder))
 	return forgetFiles(dir, folder) // the note about the whole release is enough
 }
@@ -212,6 +213,7 @@ func (s *settings) allowRelease(name, folder string) error {
 	if err := changeUnwanted(dir, func(u unwanted) { delete(u, folder) }); err != nil {
 		return err
 	}
+	s.remember(p.key(), "", time.Time{}) // the other side has nothing new, this one misses something
 	return s.checkSoon(p)
 }
 

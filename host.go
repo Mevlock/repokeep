@@ -387,8 +387,10 @@ func (h *host) parseRelease(raw json.RawMessage) (r release, draft bool, err err
 // syncReleases saves the notes and files of the newest releases. Releases that
 // were saved before stay, also when they are deleted on the other side.
 func (s *settings) syncReleases(ctx context.Context, p project, dir string) (changes []string, latest string, err error) {
-	list, err := p.host.listReleases(ctx, p.path, p.releases)
-	if err != nil {
+	var list []release
+	if p.listed != nil {
+		list = *p.listed
+	} else if list, err = p.host.listReleases(ctx, p.path, p.releases); err != nil {
 		return nil, "", err
 	}
 	var errs []error

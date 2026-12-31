@@ -85,6 +85,9 @@ func (s *settings) serveDetails(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	note(readJSON(filepath.Join(dir, "status.json"), &d.state))
+	s.mu.Lock()
+	d.state = s.latest(d.state)
+	s.mu.Unlock()
 	d.Title = ""
 	if text, err := s.readList(); err == nil {
 		entries, _ := s.parseList(strings.NewReader(text))

@@ -233,7 +233,7 @@ func short(ref string) string {
 	return "branch " + strings.TrimPrefix(ref, "heads/")
 }
 
-func sortedKeys(m map[string]string) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)

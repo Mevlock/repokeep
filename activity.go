@@ -58,6 +58,9 @@ type progress struct {
 func (s *settings) setProgress(p *progress) {
 	s.mu.Lock()
 	s.moving = p
+	if p != nil {
+		s.used.old.Store(true)
+	}
 	s.updating = s.updating || p != nil // only new things are transferred
 	s.mu.Unlock()
 }
